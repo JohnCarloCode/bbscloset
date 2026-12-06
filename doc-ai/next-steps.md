@@ -20,6 +20,25 @@ Fases 1–7 construidas en `develop` (ver [informe-noche.md](informe-noche.md)),
 
 El resto de pendientes (pruebas en móvil, fotos de prueba, licencia AGPL, fase 8) está en [informe-noche.md](informe-noche.md).
 
+## Mejoras y features pedidas por John (26-11-2026)
+
+1. **Varios colores por prenda (0, 1 o N).** Hoy una prenda tiene un solo color (`color_hex` + `color_family`) con un selector tipo termostato (`react-colorful`) que funciona mal. Propuesta:
+   - Lista de colores de la prenda, cada uno con su muestra; botón **"Añadir color"** que añade un input de color como el actual, con **campo para escribir el hex**. Se puede quitar cada color. 0 colores = sin color.
+   - Caso de uso: una prenda negra con detalles amarillos lleva los dos.
+   - Mejorar la usabilidad del selector (el actual "funciona muy mal").
+   - **Impacto a decidir:** el esquema solo guarda un color. Hace falta guardar varios (p. ej. una lista de hex y de familias por prenda, o una tabla aparte) y ajustar `database.md`, spec 2.3, `colorFamily`, el filtro de color del catálogo (coincidir con cualquiera de sus colores) y la migración de lo ya guardado.
+2. **Tipo de prenda en dos pasos (añadir y editar).** Hoy los chips de tipo salen todos expandidos y ocupan mucho. Propuesta:
+   - Mostrar primero solo las **pills de hueco** (Capa base, Capa media, etc.).
+   - Al tocar un hueco, se despliegan **sus tipos** (camiseta, camisa…), no todos a la vez.
+   - Al elegir un tipo, el formulario **baja solo al siguiente paso** (nombre, temporada, color…).
+   - Aplica a `GarmentForm` en los modos `add`, `edit` y `review` (`TypeChips`).
+
+## Bugs a corregir (detectados por John en producción, 24-11-2026)
+
+1. **Catálogo: llamadas repetidas a la API.** Al cambiar de categoría (hueco) o de "En uso" a "Archivadas" se vuelve a pedir todo, aunque no haya cambios. Debe cachearse en el front por combinación de filtros (hueco, tipo, marca, color, etiquetas, archivadas) y solo invalidarse al crear, editar, archivar o eliminar (hay un evento global `bbs:garment-changed`). Valorar `stale-while-revalidate` (p. ej. TanStack Query o SWR) o una caché por clave en el store de `features/catalog`.
+2. **Descargar PNG en el móvil no lo guarda como foto.** Afecta a la exportación del collage (fase 6) y probablemente al PNG de "Recortar fotos". Sin verificar en el informe de la noche (Android e iPhone). A investigar: en móvil, usar `navigator.share({ files })` (hoja "Guardar imagen") en vez de un enlace `download`, que deja el archivo en Archivos/Descargas y no en Fotos.
+3. **Subir varias fotos para recortar bloquea la app.** El recorte corre en el hilo principal (~9 s por foto en escritorio, más en móvil) y congela la interfaz mientras dura. Es el problema abierto nº 1 del informe de la noche. Objetivo: que el recorte no bloquee y se pueda seguir usando la app. Vías ya anotadas: Web Worker (en producción tardó ~60 s por foto, sin causa conocida), `next build --webpack`, worker propio como archivo estático, COOP/COEP o recorte en servidor (plan B).
+
 **Estado a 14-11-2026:** documentación cerrada (spec v0.7, DESIGN, [screens.md](screens.md), architecture, database) y prototipo visual al día en `design/prototype/` (copia del artifact *BB's closet mobile prototype*). Prueba del recorte de fondo hecha en `pruebas/recorte/`. Nada de la app está construido todavía.
 
 **Cambios del 14-11-2026:**
