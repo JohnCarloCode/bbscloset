@@ -14,6 +14,17 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [{ source: "/", destination: "/dresser", permanent: false }];
   },
+  // Runtime de onnxruntime-web del worker de recorte (scripts/copy-ort.mjs):
+  // la carpeta lleva la versión en el nombre, así que se puede cachear para
+  // siempre. El worker.mjs se queda con la caché por defecto de public/.
+  async headers() {
+    return [
+      {
+        source: "/bg-removal/:ort(ort-[^/]+)/:file*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+    ];
+  },
   turbopack: {
     rules: {
       "*.css": {

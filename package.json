@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-ort.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-ort.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -23,6 +25,7 @@
     "konva": "^10.9.1",
     "next": "16.4.6",
     "next-intl": "^4.15.1",
+    "onnxruntime-web": "1.21.0",
     "react": "19.3.0",
     "react-colorful": "^5.8.1",
     "react-dom": "19.3.0",

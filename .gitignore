@@ -12,6 +12,10 @@ node_modules/
 .next/
 .vercel/
 
+# Runtime de onnxruntime-web para el worker de recorte: lo copia
+# scripts/copy-ort.mjs desde node_modules antes de dev y build
+/public/bg-removal/ort-*/
+
 # Next.js y build
 /out/
 /build

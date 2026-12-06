@@ -92,8 +92,9 @@ function withSupabaseCookies(target: NextResponse, response: NextResponse): Next
 }
 
 export const config = {
-  // Fuera: recursos de Next, manifest, iconos y archivos estáticos con extensión.
+  // Fuera: recursos de Next, manifest, iconos, el worker de recorte con su
+  // runtime (public/bg-removal/) y archivos estáticos con extensión.
   matcher: [
-    "/((?!_next/static|_next/image|favicon\\.ico|manifest\\.webmanifest|icons/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|xml|webmanifest)$).*)",
+    "/((?!_next/static|_next/image|favicon\\.ico|manifest\\.webmanifest|icons/|bg-removal/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|xml|webmanifest)$).*)",
   ],
 };

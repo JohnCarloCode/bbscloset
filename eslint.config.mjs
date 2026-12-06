@@ -19,6 +19,8 @@ const eslintConfig = defineConfig([
     "doc-ai/**",
     "pruebas/**",
     "pruebas-fotos/**",
+    // Runtime de onnxruntime-web copiado por scripts/copy-ort.mjs (código de terceros).
+    "public/bg-removal/ort-*/**",
   ]),
 ]);
 
