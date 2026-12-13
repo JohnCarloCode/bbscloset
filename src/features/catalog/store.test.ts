@@ -644,6 +644,53 @@ describe("caché del catálogo (bug 24-11: peticiones repetidas)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
+  it("una carga en curso al invalidar no vuelve a llenar la caché", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    fetchMock.mockImplementation(async (url: string) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/garments/counts") return Response.json(counts({ base_layer: 1 }));
+      await gate;
+      return Response.json({ items: [garment("viejo")], nextCursor: null });
+    });
+    const pending = useCatalogStore.getState().load();
+    setCatalogVisible(false);
+    invalidateCatalog();
+    release();
+    await pending;
+    fetchMock.mockImplementation(async (url: string) =>
+      new URL(url, "http://x").pathname === "/api/garments/counts"
+        ? Response.json(counts({ base_layer: 1 }))
+        : Response.json({ items: [garment("nuevo")], nextCursor: null }),
+    );
+    await useCatalogStore.getState().load();
+    expect(useCatalogStore.getState().items.map((g) => g.id)).toEqual(["nuevo"]);
+  });
+
+  it("eliminar en Ajustes una etiqueta filtrada la quita del filtro y de la URL", async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      Response.json(
+        url.includes("brands")
+          ? { brands: [] }
+          : {
+              tags: [
+                { id: T1, name: "a", count: 1 },
+                { id: T2, name: "b", count: 1 },
+              ],
+            },
+      ),
+    );
+    await useCatalogStore.getState().ensureOptions();
+    useCatalogStore.setState({ filters: { ...EMPTY_FILTERS, tags: [T1, T2] } });
+    useCatalogStore.getState().setOptionTags([{ id: T2, name: "b", count: 1 }]);
+    expect(useCatalogStore.getState().filters.tags).toEqual([T2]);
+    // Al volver al catálogo, la URL vieja (con T1) no la recupera.
+    useCatalogStore
+      .getState()
+      .setQuery({ view: "active", slot: "all", filters: { ...EMPTY_FILTERS, tags: [T1, T2] } });
+    expect(useCatalogStore.getState().filters.tags).toEqual([T2]);
+  });
+
   it("ensureOptions pide marcas y etiquetas solo la primera vez o tras invalidar", async () => {
     fetchMock.mockImplementation(async (url: string) =>
       Response.json(url.includes("brands") ? { brands: [] } : { tags: [] }),

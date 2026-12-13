@@ -391,6 +391,14 @@ export function invalidateCatalog(): void {
   lists.clear();
   countsAt = 0;
   optionsStale = true;
+  // Una carga en curso se pidió antes del cambio: que no vuelva a llenar la caché.
+  generation++;
+  controller?.abort();
+  controller = null;
+  inflightKey = null;
+  // Si se estaba viendo cómo cargaba, se vuelve a pedir ya (si no, al volver).
+  const s = useCatalogStore.getState();
+  if (catalogVisible && s.status === "loading") void s.load();
 }
 
 /** Aplica `fn` a todas las listas guardadas menos la de `skip`. */
@@ -473,7 +481,15 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
     },
     setFilters: (filters) => changeQuery({ filters: { ...get().filters, ...filters } }),
     clearFilters: () => changeQuery({ filters: EMPTY_FILTERS }),
-    setQuery: ({ view, slot, filters }) => changeQuery({ view, slot, filters }),
+    setQuery: ({ view, slot, filters }) => {
+      // Etiquetas de la URL que ya no existen (p. ej. eliminadas en Ajustes): fuera.
+      const { options } = get();
+      if (options) {
+        const known = new Set(options.tags.map((t) => t.id));
+        filters = { ...filters, tags: filters.tags.filter((id) => known.has(id)) };
+      }
+      changeQuery({ view, slot, filters });
+    },
 
     loadOptions: async () => {
       try {
@@ -503,10 +519,15 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
     },
 
     setOptionTags: (tags) => {
-      const { options } = get();
+      const { options, filters } = get();
       if (!options) return;
       set({ options: { ...options, tags } });
       optionsStale = false;
+      // Etiqueta eliminada que estaba en los filtros: fuera (si no, nada coincidiría).
+      const known = new Set(tags.map((t) => t.id));
+      if (filters.tags.some((id) => !known.has(id))) {
+        set({ filters: { ...filters, tags: filters.tags.filter((id) => known.has(id)) } });
+      }
     },
 
     load: async (force = false) => {

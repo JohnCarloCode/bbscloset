@@ -21,6 +21,7 @@
 //   recortes no: se piden aparte solo para las prendas del lienzo (Dresser).
 import { create } from "zustand";
 import { onGarmentChanged, type GarmentChange } from "@/features/catalog/garmentChanged";
+import type { GARMENT_SAVED_EVENT } from "@/features/queue/store";
 import { apiFetch, isApiClientError } from "@/lib/api/client";
 import { getMe, invalidateMe } from "@/lib/api/me";
 import type { Garment, GarmentCountsResponse, GarmentListResponse } from "@/lib/api/types";
@@ -764,6 +765,16 @@ export const useDresserStore = create<DresserState>()((set, get) => {
 // Cambios hechos en el catálogo mientras el vestidor está oculto (Activity)
 // o sin montar: el store vive toda la sesión, así que escucha aquí.
 onGarmentChanged(({ ids, change }) => useDresserStore.getState().garmentsChanged(ids, change));
+
+// Prenda subida por la cola (también con el vestidor oculto, cuando sus
+// efectos no corren): listas, aleatorios y recuentos caducados. Al mostrarse,
+// el vestidor vuelve a pedir la lista de la categoría activa. (El nombre va
+// escrito para no cargar el store de la cola; el tipo comprueba que es el mismo.)
+const SAVED_EVENT: typeof GARMENT_SAVED_EVENT = "bbs:garment-saved";
+export function onGarmentSaved(): void {
+  useDresserStore.getState().invalidate();
+}
+if (typeof window !== "undefined") window.addEventListener(SAVED_EVENT, onGarmentSaved);
 
 /** Solo para tests: vuelve al estado inicial. */
 export function resetDresserStoreForTests() {

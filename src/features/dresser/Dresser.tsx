@@ -168,9 +168,10 @@ export function Dresser() {
 
   // Prenda nueva subida por la cola: listas y recuentos se vuelven a pedir.
   useEffect(() => {
+    // El store ya lo ha marcado todo caducado (onGarmentSaved); aquí solo se
+    // vuelve a pedir la categoría que se está viendo.
     const onSaved = () => {
       const s = useDresserStore.getState();
-      s.invalidate();
       void s.loadSlot(s.activeSlot);
     };
     window.addEventListener(GARMENT_SAVED_EVENT, onSaved);
