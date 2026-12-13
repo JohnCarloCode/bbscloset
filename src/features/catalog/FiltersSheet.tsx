@@ -59,11 +59,11 @@ export function FiltersSheet({ onClose }: FiltersSheetProps) {
   const [count, setCount] = useState<{ for: string; value: number | null } | null>(null);
   const ids = { type: useId(), brand: useId(), color: useId(), tags: useId() };
 
-  // Marcas y etiquetas frescas cada vez que se abre.
+  // Marcas y etiquetas: se piden solo si no están o han cambiado (caché del store).
   useEffect(() => {
     void useCatalogStore
       .getState()
-      .loadOptions()
+      .ensureOptions()
       .then(() => {
         const opts = useCatalogStore.getState().options;
         setOptionsFailed(opts === null);

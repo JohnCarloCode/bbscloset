@@ -2,6 +2,8 @@
 
 // Ajustes › Etiquetas (screens.md 12; spec 2.4 y 3.6; decisiones 1 y 15).
 // - Lista de etiquetas del usuario (GET /api/tags) con su número de prendas.
+//   Se comparte con el catálogo (ensureOptions): solo se pide si no está o ha
+//   cambiado algo; al renombrar o eliminar se actualiza allí también.
 //   Las sugeridas no salen: solo existen en `tags` cuando se han usado.
 // - "Renombrar" en línea con Guardar/Cancelar (Intro/Escape). Si el nombre ya
 //   existe (comprobado aquí y por la API con 409 `conflict`), error en línea
@@ -14,12 +16,14 @@ import { Dialog } from "@/components/Dialog";
 import { TextField } from "@/components/TextField";
 import { useToast } from "@/components/toast";
 import { apiFetch, isApiClientError } from "@/lib/api/client";
-import {
-  GARMENT_TAG_MAX,
-  type TagDeleteResponse,
-  type TagWithCount,
-  type TagsResponse,
-} from "@/lib/api/types";
+import { GARMENT_TAG_MAX, type TagDeleteResponse, type TagWithCount } from "@/lib/api/types";
+import { invalidateCatalog, useCatalogStore } from "@/features/catalog/store";
+
+/** Las etiquetas cambiadas aquí: fuera las listas del catálogo y al día sus filtros. */
+function tagsChanged(tags: TagWithCount[]) {
+  invalidateCatalog();
+  useCatalogStore.getState().setOptionTags(tags);
+}
 import { checkTagRename } from "./logic";
 import { SettingsGroup, settingsRow } from "./SettingsGroup";
 
@@ -48,13 +52,20 @@ export function TagsSection() {
   const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
-    setStatus("loading");
-    try {
-      const res = await apiFetch<TagsResponse>("/api/tags");
-      setTags(res.tags);
+    const store = useCatalogStore.getState();
+    // Ya cargadas (catálogo, o una visita anterior): se enseñan sin esperar.
+    if (store.options) {
+      setTags(store.options.tags);
       setStatus("ready");
-    } catch (err) {
-      if (isApiClientError(err) && err.code === "unauthorized") return;
+    } else {
+      setStatus("loading");
+    }
+    await store.ensureOptions();
+    const options = useCatalogStore.getState().options;
+    if (options) {
+      setTags(options.tags);
+      setStatus("ready");
+    } else {
       setStatus("error");
     }
   }, []);
@@ -70,7 +81,9 @@ export function TagsSection() {
     setDeleting(true);
     try {
       await apiFetch<TagDeleteResponse>(`/api/tags/${toDelete.id}`, { method: "DELETE" });
-      setTags((prev) => prev.filter((x) => x.id !== toDelete.id));
+      const next = tags.filter((x) => x.id !== toDelete.id);
+      tagsChanged(next);
+      setTags(next);
       if (editingId === toDelete.id) setEditingId(null);
       setToDelete(null);
       show({ message: t("tags.deleted") });
@@ -79,7 +92,9 @@ export function TagsSection() {
       setToDelete(null);
       if (isApiClientError(err) && err.code === "not_found") {
         // Ya no existía (otro dispositivo): fuera de la lista igualmente.
-        setTags((prev) => prev.filter((x) => x.id !== toDelete.id));
+        const next = tags.filter((x) => x.id !== toDelete.id);
+        tagsChanged(next);
+        setTags(next);
         return;
       }
       show({
@@ -120,13 +135,13 @@ export function TagsSection() {
                 all={tags}
                 onCancel={() => endEditing(tag.id)}
                 onSaved={(saved) => {
-                  setTags((prev) =>
-                    prev
-                      .map((x) => (x.id === saved.id ? saved : x))
-                      .sort((a, b) =>
-                        a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
-                      ),
-                  );
+                  const next = tags
+                    .map((x) => (x.id === saved.id ? saved : x))
+                    .sort((a, b) =>
+                      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+                    );
+                  tagsChanged(next);
+                  setTags(next);
                   endEditing(saved.id);
                 }}
               />

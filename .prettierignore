@@ -3,6 +3,7 @@ node_modules/
 coverage/
 public/
 doc-ai/
+design/
 pruebas/
 pruebas-fotos/
 /supabase/
