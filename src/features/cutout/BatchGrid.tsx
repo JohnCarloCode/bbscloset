@@ -110,12 +110,15 @@ const BatchTile = memo(function BatchTile({
         className={cx("absolute inset-0 size-full object-cover", !cutting && "opacity-55")}
       />
       {cutting ? (
-        <ProgressBar
-          tone="photo"
-          value={item.stage === "preparing" ? 0 : percent}
-          aria-label={status}
-          className="absolute right-[10px] bottom-[10px] left-[10px] w-auto"
-        />
+        // La barra (w-full) va dentro de una caja con márgenes de 10 px: así
+        // respeta la tarjeta en vez de salirse por la derecha.
+        <div className="absolute inset-x-[10px] bottom-[10px]">
+          <ProgressBar
+            tone="photo"
+            value={item.stage === "preparing" ? 0 : percent}
+            aria-label={status}
+          />
+        </div>
       ) : (
         <StatusBadge className="absolute top-xs left-xs z-[1]">
           {t("cutout.tile.queued")}
