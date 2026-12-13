@@ -49,6 +49,14 @@ describe("nextToCut", () => {
 });
 
 describe("recoverInterrupted", () => {
+  it("tras MAX_INTERRUPTED_CUTS cierres a media foto pasa a error en vez de repetir", () => {
+    const once = item({ status: "cutting", cutAttempts: 1 });
+    const twice = item({ status: "cutting", cutAttempts: 2 });
+    const [a, b] = recoverInterrupted([once, twice]);
+    expect(a).toMatchObject({ status: "queued" });
+    expect(b).toMatchObject({ status: "error", error: "cut_failed", progress: 0 });
+  });
+
   it("cutting vuelve a queued con el progreso a cero; el resto no cambia", () => {
     const cutting = item({ status: "cutting", progress: 0.6, stage: "cutting" });
     const ready = readyGarment();
@@ -94,6 +102,7 @@ describe("pillState", () => {
       total: 5,
       ready: 2,
       progress: 0.4,
+      failedUploads: 0,
     });
   });
 
@@ -108,6 +117,17 @@ describe("pillState", () => {
       b.localId,
       a.localId,
     ]);
+  });
+
+  it("cuenta las prendas recortadas que no se pudieron guardar (para Reintentar)", () => {
+    const items = [
+      item({ status: "ready", uploadError: "limit_reached" }),
+      item({ kind: "replace", status: "ready", uploadError: "not_found" }),
+      item({ kind: "batch", status: "ready", uploadError: "unknown" }),
+    ];
+    const pill = pillState(items);
+    expect(pill.visible).toBe(false);
+    expect(pill.failedUploads).toBe(2);
   });
 });
 

@@ -9,7 +9,11 @@
 //   error, y el bucle espera al evento `online`.
 import { toCutoutAndThumb } from "@/lib/imaging/encode";
 import { isImagingError } from "@/lib/imaging/errors";
-import { removeBackground, type CutoutProgress } from "@/lib/imaging/removeBackground";
+import {
+  cancelCutout,
+  removeBackground,
+  type CutoutProgress,
+} from "@/lib/imaging/removeBackground";
 import { createWaker, nextToCut } from "./logic";
 import { useQueueStore } from "./store";
 import type { QueueItem } from "./types";
@@ -24,7 +28,15 @@ let inFlight: Promise<unknown> = Promise.resolve();
 /** Devuelve true si no se ha podido recortar por falta de red (hay que esperarla). */
 async function cut(item: QueueItem, isCurrent: () => boolean): Promise<boolean> {
   const { patch } = useQueueStore.getState();
-  patch(item.localId, { status: "cutting", progress: 0, stage: undefined, error: undefined });
+  // El contador se guarda antes de empezar: si la app se cierra a media foto,
+  // al volver se sabe cuántas veces ha pasado (recoverInterrupted).
+  patch(item.localId, {
+    status: "cutting",
+    progress: 0,
+    stage: undefined,
+    error: undefined,
+    cutAttempts: (item.cutAttempts ?? 0) + 1,
+  });
 
   let last = 0;
   const onProgress = (p: CutoutProgress) => {
@@ -47,6 +59,7 @@ async function cut(item: QueueItem, isCurrent: () => boolean): Promise<boolean> 
       status: "ready",
       progress: 1,
       stage: undefined,
+      cutAttempts: 0,
       cutout: cutout.blob,
       thumb: thumb.blob,
       cutoutSize: { width, height },
@@ -57,13 +70,14 @@ async function cut(item: QueueItem, isCurrent: () => boolean): Promise<boolean> 
     if (!isCurrent()) return false;
     // El modelo no se ha podido descargar porque no hay red: a esperar, sin error.
     if (isImagingError(err) && err.code === "model_load_failed" && !navigator.onLine) {
-      patch(item.localId, { status: "queued", progress: 0, stage: undefined });
+      patch(item.localId, { status: "queued", progress: 0, stage: undefined, cutAttempts: 0 });
       return true;
     }
     patch(item.localId, {
       status: "error",
       progress: 0,
       stage: undefined,
+      cutAttempts: 0,
       error: isImagingError(err) ? err.code : "cut_failed",
     });
     return false;
@@ -115,7 +129,23 @@ export function startRunner(): () => void {
       };
       const running = cut(item, isCurrent);
       inFlight = running;
-      if (await running) waitingForNetwork = true;
+      // Quitada (o con otra foto) mientras se recorta: se cancela el recorte
+      // para que la cola siga sin esperar a que acabe o a que venza el tope.
+      const gone = () => {
+        const now = useQueueStore.getState().items.find((i) => i.localId === item.localId);
+        return !now || now.source !== item.source;
+      };
+      const stopWatching =
+        item.mode === "cut"
+          ? useQueueStore.subscribe(() => {
+              if (gone()) cancelCutout();
+            })
+          : () => {};
+      try {
+        if (await running) waitingForNetwork = true;
+      } finally {
+        stopWatching();
+      }
     }
   })();
 

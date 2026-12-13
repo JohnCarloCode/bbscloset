@@ -62,6 +62,13 @@ export type QueueItem = {
    * revisión (4.4) lo usa para la línea de estado de "ya recortada".
    */
   hasAlpha?: boolean;
+  /**
+   * Recortes de esta foto que han empezado y no han terminado porque la app
+   * se ha cerrado (p. ej. el sistema la mata por memoria). Se guarda antes de
+   * recortar; tras MAX_INTERRUPTED_CUTS la foto pasa a error en vez de repetir
+   * en bucle (QA 13-12).
+   */
+  cutAttempts?: number;
   /** Error del recorte (status "error"). */
   error?: ImagingErrorCode;
   /**

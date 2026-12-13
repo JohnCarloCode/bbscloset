@@ -555,6 +555,9 @@ export async function createGarment(
       // Otra petición la ha creado a la vez: sus archivos son estos, no se borran.
       throw new ApiError(409, "conflict", "Garment already exists");
     }
+    // Límite de la base de datos (0010_garment_limit.sql): otra subida simultánea
+    // ha ocupado el último hueco entre el recuento de arriba y el insert.
+    if (error?.hint === "limit_reached") throw limitReached(GARMENT_LIMIT);
     if (error) throw error;
 
     try {

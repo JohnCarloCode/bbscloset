@@ -20,14 +20,24 @@ export function nextToCut(items: readonly QueueItem[]): QueueItem | undefined {
   return items.filter((i) => i.status === "queued").sort(byArrival)[0];
 }
 
+/** Recortes interrumpidos (la app se cerró a medias) antes de dar la foto por fallida. */
+export const MAX_INTERRUPTED_CUTS = 2;
+
 /**
  * Al arrancar la app: un recorte que se quedó a medias (`cutting`) vuelve a
- * `queued` y se repite desde cero. Devuelve los items (los recuperados, nuevos).
+ * `queued` y se repite desde cero. Si ya se ha interrumpido MAX_INTERRUPTED_CUTS
+ * veces (el móvil cierra la app al recortarla, p. ej. por memoria), pasa a
+ * error para no cerrar la app en bucle cada vez que se abre: la usuaria puede
+ * cambiar la foto, reintentar o quitarla. Devuelve los items (los recuperados, nuevos).
  */
 export function recoverInterrupted(items: readonly QueueItem[]): QueueItem[] {
-  return items.map((i) =>
-    i.status === "cutting" ? { ...i, status: "queued", progress: 0, stage: undefined } : i,
-  );
+  return items.map((i) => {
+    if (i.status !== "cutting") return i;
+    if ((i.cutAttempts ?? 0) >= MAX_INTERRUPTED_CUTS) {
+      return { ...i, status: "error", progress: 0, stage: undefined, error: "cut_failed" };
+    }
+    return { ...i, status: "queued", progress: 0, stage: undefined };
+  });
 }
 
 /** Posición en la cola (1 = el que se recorta ahora) entre los pendientes; 0 si no está. */
@@ -54,6 +64,8 @@ export type PillState = {
   ready: number;
   /** 0–1 del recorte de prenda en marcha (anillo). */
   progress: number;
+  /** Prendas recortadas que no se pudieron guardar (uploadError): necesitan "Reintentar". */
+  failedUploads: number;
 };
 
 /**
@@ -73,6 +85,7 @@ export function pillState(items: readonly QueueItem[]): PillState {
     total,
     ready,
     progress: running?.progress ?? 0,
+    failedUploads: garments.filter((i) => !!i.uploadError && !i.uploaded).length,
   };
 }
 

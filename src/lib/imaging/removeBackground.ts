@@ -21,7 +21,9 @@
 // Para pruebas: localStorage["bbs:cutout"] = "cpu" fuerza la CPU en el worker
 // y "main" fuerza el camino antiguo en el hilo principal.
 import {
+  CUTOUT_STALLED,
   CutoutWorkerError,
+  cancelCutoutWorker,
   cutInWorker,
   cutoutWorkerSupported,
   initCutoutWorker,
@@ -249,6 +251,12 @@ function onWorkerFailure(err: unknown): void {
   const phase = err instanceof CutoutWorkerError ? err.phase : "crash";
   // Esta foto no se puede recortar (ya se intentó también en CPU).
   if (phase === "cut") throw new ImagingError("cut_failed", { cause: err });
+  // Descarga del modelo colgada: esta vez falla y se puede reintentar; no se
+  // deja de usar el worker por un fallo pasajero de red.
+  if (phase === "load" && err instanceof Error && err.message === CUTOUT_STALLED) {
+    workerReady = false;
+    throw new ImagingError("model_load_failed", { cause: err });
+  }
   // Sin red no se puede saber si el worker vale: que la cola espere (7.6).
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     throw new ImagingError("model_load_failed", { cause: err });
@@ -259,6 +267,11 @@ function onWorkerFailure(err: unknown): void {
 }
 
 // ───────── API pública ─────────
+
+/** Cancela el recorte en marcha en el worker (la foto se ha quitado de la cola). */
+export function cancelCutout(): void {
+  cancelCutoutWorker();
+}
 
 /** ¿Ya está descargado y listo el modelo en esta sesión? */
 export function isCutoutReady(): boolean {

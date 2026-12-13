@@ -611,7 +611,11 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
         });
         saveCurrent();
       } catch (err) {
-        if (id !== generation || isAbort(err)) return;
+        if (id !== generation || isAbort(err)) {
+          // Cancelada (p. ej. invalidateCatalog): que el scroll pueda volver a pedir.
+          if (get().moreStatus === "loading") set({ moreStatus: "idle" });
+          return;
+        }
         if (isApiClientError(err) && err.code === "unauthorized") return;
         set({ moreStatus: "error", errorCode: errorCodeOf(err) });
       }
