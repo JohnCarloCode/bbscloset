@@ -26,7 +26,8 @@
 //   aplican a todas las listas guardadas; archivar en lote, una subida con el
 //   catálogo oculto o tocar etiquetas en Ajustes las invalidan
 //   (invalidateCatalog). Los recuentos y las marcas/etiquetas se piden una
-//   vez y se renuevan tras cada cambio.
+//   vez y se renuevan tras cada cambio. Ajustes y el formulario de prenda
+//   usan también estas marcas y etiquetas (ensureOptions).
 import { create } from "zustand";
 import { apiFetch, isApiClientError, type ApiClientErrorCode } from "@/lib/api/client";
 import type {
@@ -115,6 +116,8 @@ export type CatalogState = {
   loadOptions: () => Promise<void>;
   /** Como loadOptions, pero solo si no están o algo las ha invalidado. */
   ensureOptions: () => Promise<void>;
+  /** Etiquetas ya cambiadas en Ajustes (renombrar, eliminar): sin volver a pedirlas. */
+  setOptionTags: (tags: TagWithCount[]) => void;
   /**
    * Lista con la vista, el hueco y los filtros actuales: de la caché si la hay
    * y vale; si no (o con `force`), recuentos (si hacen falta) + primera página.
@@ -499,6 +502,13 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
       await optionsRequest;
     },
 
+    setOptionTags: (tags) => {
+      const { options } = get();
+      if (!options) return;
+      set({ options: { ...options, tags } });
+      optionsStale = false;
+    },
+
     load: async (force = false) => {
       // La misma lista ya se está pidiendo (p. ej. dos efectos seguidos): se espera a esa.
       if (!force && get().status === "loading" && inflightKey === queryKey(get())) return;
@@ -589,6 +599,8 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
     refresh: () => get().load(true),
 
     insertSaved: (garment) => {
+      // Puede traer marcas o etiquetas nuevas.
+      optionsStale = true;
       updateCached(queryKey(get()), (e) =>
         garmentMatches(garment, e.query)
           ? insertGarment(e.items, garment, e.nextCursor === null)

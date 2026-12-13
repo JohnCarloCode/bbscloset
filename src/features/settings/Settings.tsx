@@ -28,7 +28,8 @@ export function Settings() {
   const [state, setState] = useState<MeState>({ status: "loading" });
 
   const load = useCallback(async () => {
-    setState({ status: "loading" });
+    // Al volver a Ajustes se mantiene lo que había mientras llega (de la caché).
+    setState((s) => (s.status === "ready" ? s : { status: "loading" }));
     try {
       setState({ status: "ready", me: await getMe() });
     } catch (err) {

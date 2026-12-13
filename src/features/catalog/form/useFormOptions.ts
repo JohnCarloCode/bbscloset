@@ -7,11 +7,12 @@
 //   sugeridas iniciales de la interfaz (decisión 1: viven en messages y solo
 //   se crean en `tags` cuando se usan en una prenda).
 // Si la API falla, el formulario sigue sin sugerencias del servidor.
-import { useEffect, useMemo, useState } from "react";
+// Marcas y etiquetas del servidor son las del catálogo (ensureOptions): solo
+// se piden si no están o ha cambiado algo, no cada vez que se abre.
+import { useEffect, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { useQueueStore } from "@/features/queue/store";
-import { apiFetch } from "@/lib/api/client";
-import type { BrandsResponse, TagsResponse } from "@/lib/api/types";
+import { useCatalogStore } from "../store";
 import { mergeVocabulary } from "./logic";
 
 /** Claves de las etiquetas sugeridas (`garment.form.suggestedTags.*`), en orden. */
@@ -22,26 +23,17 @@ export type FormOptions = { brands: string[]; tags: string[] };
 export function useFormOptions(): FormOptions {
   const t = useTranslations("garment.form.suggestedTags");
   const items = useQueueStore((s) => s.items);
-  const [server, setServer] = useState<FormOptions>({ brands: [], tags: [] });
+  const options = useCatalogStore((s) => s.options);
+  const server = useMemo<FormOptions>(
+    () => ({
+      brands: options?.brands ?? [],
+      tags: [...(options?.tags ?? [])].sort((a, b) => b.count - a.count).map((x) => x.name),
+    }),
+    [options],
+  );
 
   useEffect(() => {
-    let cancelled = false;
-    Promise.allSettled([
-      apiFetch<BrandsResponse>("/api/brands"),
-      apiFetch<TagsResponse>("/api/tags"),
-    ]).then(([brands, tags]) => {
-      if (cancelled) return;
-      setServer({
-        brands: brands.status === "fulfilled" ? brands.value.brands : [],
-        tags:
-          tags.status === "fulfilled"
-            ? [...tags.value.tags].sort((a, b) => b.count - a.count).map((x) => x.name)
-            : [],
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
+    void useCatalogStore.getState().ensureOptions();
   }, []);
 
   return useMemo(() => {

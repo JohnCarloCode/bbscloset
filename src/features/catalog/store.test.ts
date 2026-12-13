@@ -626,6 +626,24 @@ describe("caché del catálogo (bug 24-11: peticiones repetidas)", () => {
     expect(listCalls()).toHaveLength(3);
   });
 
+  it("una prenda subida o setOptionTags dejan las marcas y etiquetas al día", async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      Response.json(url.includes("brands") ? { brands: ["Zara"] } : { tags: [] }),
+    );
+    await useCatalogStore.getState().ensureOptions();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Etiquetas cambiadas en Ajustes: se guardan sin volver a pedir.
+    const tag = { id: T1, name: "fiesta", count: 2 };
+    useCatalogStore.getState().setOptionTags([tag]);
+    await useCatalogStore.getState().ensureOptions();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(useCatalogStore.getState().options).toEqual({ brands: ["Zara"], tags: [tag] });
+    // Una subida puede traer marcas o etiquetas nuevas: la próxima vez se piden.
+    useCatalogStore.getState().insertSaved(garment("z"));
+    await useCatalogStore.getState().ensureOptions();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
   it("ensureOptions pide marcas y etiquetas solo la primera vez o tras invalidar", async () => {
     fetchMock.mockImplementation(async (url: string) =>
       Response.json(url.includes("brands") ? { brands: [] } : { tags: [] }),
