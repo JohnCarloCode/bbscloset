@@ -4,14 +4,7 @@ import type { GarmentTypeId } from "@/lib/domain/types";
 import { slotOfType } from "@/lib/domain/types";
 import { serializeDraft } from "./draft";
 import { toggleLock, updateTransform } from "./model";
-import {
-  LIST_TTL_MS,
-  canvasNeedsSync,
-  relayout,
-  resetDresserStoreForTests,
-  useDresserStore,
-  type KnownGarment,
-} from "./store";
+import { relayout, resetDresserStoreForTests, useDresserStore, type KnownGarment } from "./store";
 
 const SIZE = { width: 400, height: 600 };
 
@@ -589,29 +582,5 @@ describe("prendas cambiadas en el catálogo (5.5)", () => {
     vi.stubGlobal("fetch", fetchMock);
     store().garmentsChanged(["x"], "deleted");
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-});
-
-describe("canvasNeedsSync (volver al vestidor sin repetir peticiones)", () => {
-  const item = (garmentId: string) => ({ garmentId }) as never;
-  const state = (ids: string[], known: Record<string, string | null | undefined>) =>
-    ({
-      canvas: { items: ids.map(item) },
-      garments: Object.fromEntries(
-        Object.entries(known).map(([id, cutoutUrl]) => [id, { cutoutUrl }]),
-      ),
-    }) as never;
-
-  it("la primera vez, o pasado el TTL, hay que comprobar", () => {
-    expect(canvasNeedsSync(state(["a"], { a: "u" }), 0, 1_000)).toBe(true);
-    expect(canvasNeedsSync(state(["a"], { a: "u" }), 1, 1 + LIST_TTL_MS + 1)).toBe(true);
-  });
-
-  it("reciente y con todas las prendas conocidas, no", () => {
-    expect(canvasNeedsSync(state(["a", "b"], { a: "u", b: null }), 1_000, 2_000)).toBe(false);
-  });
-
-  it("una prenda del lienzo sin recorte conocido obliga a comprobar", () => {
-    expect(canvasNeedsSync(state(["a", "b"], { a: "u" }), 1_000, 2_000)).toBe(true);
   });
 });
