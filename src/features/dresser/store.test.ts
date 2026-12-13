@@ -4,7 +4,13 @@ import type { GarmentTypeId } from "@/lib/domain/types";
 import { slotOfType } from "@/lib/domain/types";
 import { serializeDraft } from "./draft";
 import { toggleLock, updateTransform } from "./model";
-import { relayout, resetDresserStoreForTests, useDresserStore, type KnownGarment } from "./store";
+import {
+  onGarmentSaved,
+  relayout,
+  resetDresserStoreForTests,
+  useDresserStore,
+  type KnownGarment,
+} from "./store";
 
 const SIZE = { width: 400, height: 600 };
 
@@ -584,3 +590,36 @@ describe("prendas cambiadas en el catálogo (5.5)", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("prenda subida con el vestidor oculto (QA 13-12)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("caducan listas y aleatorios y se vuelven a pedir los recuentos", async () => {
+    resetDresserStoreForTests();
+    const fetchMock = vi.fn(async () => Response.json(emptyCounts()));
+    vi.stubGlobal("fetch", fetchMock);
+    useDresserStore.setState({
+      lists: {
+        base_layer: { ids: ["a"], nextCursor: null, status: "ready", fetchedAt: Date.now() },
+      },
+      pools: { base_layer: { ids: ["a"], fetchedAt: Date.now() } },
+    } as never);
+    onGarmentSaved();
+    const s = useDresserStore.getState();
+    expect(s.lists.base_layer?.fetchedAt).toBe(0);
+    expect(s.pools).toEqual({});
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toContain("/api/garments/counts");
+  });
+});
+
+function emptyCounts() {
+  return {
+    inUse: 1,
+    archived: 0,
+    bySlot: {},
+    archivedBySlot: {},
+    byColor: {},
+    archivedByColor: {},
+  };
+}

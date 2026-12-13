@@ -21,7 +21,7 @@ import {
 } from "@/features/queue/store";
 import type { QueueItem } from "@/features/queue/types";
 import { pendingForGrid } from "./pending";
-import { useCatalogStore } from "./store";
+import { invalidateCatalog, useCatalogStore } from "./store";
 
 /** Tope de espera de la miniatura antes de cambiar la tarjeta. */
 const PRELOAD_TIMEOUT_MS = 3_000;
@@ -53,7 +53,8 @@ export function usePendingGarments(): QueueItem[] {
             await preload(garment.thumbUrl);
             useCatalogStore.getState().updateGarment(garment);
           } catch {
-            // Se queda la miniatura vieja hasta la próxima carga.
+            // Se queda la miniatura vieja hasta la próxima carga (que se pide de nuevo).
+            invalidateCatalog();
           }
         })();
         return;
@@ -67,7 +68,9 @@ export function usePendingGarments(): QueueItem[] {
           await preload(garment.thumbUrl);
           useCatalogStore.getState().insertSaved(garment);
         } catch {
-          // Sin la fila (red, sesión…): sale en la próxima carga del catálogo.
+          // Sin la fila (red, sesión…): la caché del catálogo no la tiene, así
+          // que la próxima carga se pide de nuevo y ya sale.
+          invalidateCatalog();
         } finally {
           setHandoff((h) => h.filter((x) => x.localId !== localId));
           void useCatalogStore.getState().reloadCounts();
