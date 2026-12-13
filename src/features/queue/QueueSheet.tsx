@@ -2,7 +2,8 @@
 
 // Hoja de la cola de recorte (screens.md 6): lista de prendas pendientes con
 // miniatura, nombre (o "Prenda nueva (sin guardar)") y estado; en error,
-// "Cambiar foto" y "Quitar". El recorte en lote no sale aquí.
+// "Cambiar foto" y "Quitar"; si no se pudo guardar, "Reintentar" y "Quitar".
+// El recorte en lote no sale aquí.
 import { useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/Button";
@@ -36,7 +37,9 @@ export function QueueSheet() {
           <p>
             {pill.visible
               ? t("queue.sheet.subtitle", { ready: pill.ready, total: pill.total })
-              : t("queue.sheet.allDone")}
+              : pill.failedUploads > 0
+                ? t("queue.pillFailed", { count: pill.failedUploads })
+                : t("queue.sheet.allDone")}
           </p>
           {pill.visible && <p>{t("queue.sheet.keepOpen")}</p>}
         </div>
@@ -66,6 +69,7 @@ function QueueRow({
 }) {
   const t = useTranslations();
   const remove = useQueueStore((s) => s.remove);
+  const retry = useQueueStore((s) => s.retry);
   const replaceSource = useQueueStore((s) => s.replaceSource);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -144,6 +148,11 @@ function QueueRow({
                   }}
                 />
               </>
+            )}
+            {(item.status === "error" || item.uploadError) && (
+              <Button variant="text-link" onClick={() => retry(item.localId)}>
+                {t("common.retry")}
+              </Button>
             )}
             <Button variant="text-link" onClick={() => remove(item.localId)}>
               {t("queue.item.remove")}

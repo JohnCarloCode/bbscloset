@@ -644,6 +644,27 @@ describe("caché del catálogo (bug 24-11: peticiones repetidas)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
+  it("invalidar con una página siguiente en curso no deja el scroll atascado", async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/garments/counts") return Response.json(counts({ base_layer: 3 }));
+      if (u.searchParams.has("cursor")) {
+        return new Promise((_, reject) =>
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          ),
+        );
+      }
+      return Response.json({ items: [garment("a")], nextCursor: "next" });
+    });
+    await useCatalogStore.getState().load();
+    const more = useCatalogStore.getState().loadMore();
+    expect(useCatalogStore.getState().moreStatus).toBe("loading");
+    invalidateCatalog();
+    await more;
+    expect(useCatalogStore.getState().moreStatus).toBe("idle");
+  });
+
   it("una carga en curso al invalidar no vuelve a llenar la caché", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));

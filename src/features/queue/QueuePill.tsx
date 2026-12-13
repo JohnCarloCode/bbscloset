@@ -19,14 +19,15 @@ export function QueuePill() {
   const openSheet = useQueueStore((s) => s.openSheet);
   const pill = useMemo(() => pillState(items), [items]);
 
+  const shown = pill.visible || pill.failedUploads > 0;
   useEffect(() => {
-    if (!pill.visible) return;
+    if (!shown) return;
     const root = document.documentElement;
     root.style.setProperty("--toast-raise", TOAST_RAISE);
     return () => {
       root.style.removeProperty("--toast-raise");
     };
-  }, [pill.visible]);
+  }, [shown]);
 
   // Región viva fija (aunque la píldora no se vea): anuncia solo el "N de M",
   // no cada tick del anillo de progreso.
@@ -35,7 +36,10 @@ export function QueuePill() {
       {pill.visible ? t("pill", { current: pill.current, total: pill.total }) : ""}
     </span>
   );
-  if (!pill.visible) return status;
+  // Sin recortes en marcha pero con prendas sin guardar: la píldora sigue
+  // para llegar a la hoja y pulsar "Reintentar" (si no, no habría forma).
+  const failedOnly = !pill.visible && pill.failedUploads > 0;
+  if (!pill.visible && !failedOnly) return status;
 
   const pct = Math.round(pill.progress * 100);
   return (
@@ -62,7 +66,11 @@ export function QueuePill() {
         >
           <span className="size-3.5 rounded-full bg-primary" />
         </span>
-        <span>{t("pill", { current: pill.current, total: pill.total })}</span>
+        <span>
+          {failedOnly
+            ? t("pillFailed", { count: pill.failedUploads })
+            : t("pill", { current: pill.current, total: pill.total })}
+        </span>
       </button>
     </>
   );

@@ -326,6 +326,7 @@
       "encode_failed": "No se pudo guardar el recorte. Vuelve a intentarlo."
     },
     "pill": "Recortando {current} de {total}",
+    "pillFailed": "{count, plural, one {# prenda sin guardar} other {# prendas sin guardar}}",
     "sheet": {
       "title": "Cola de recorte",
       "subtitle": "{ready} de {total} listas · una foto cada vez",

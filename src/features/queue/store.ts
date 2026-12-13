@@ -137,7 +137,13 @@ export const useQueueStore = create<QueueState>()((set, get) => {
       const item = find(localId);
       if (!item) return;
       if (item.status === "error") {
-        patch(localId, { status: "queued", progress: 0, stage: undefined, error: undefined });
+        patch(localId, {
+          status: "queued",
+          progress: 0,
+          stage: undefined,
+          error: undefined,
+          cutAttempts: 0,
+        });
       } else if (item.uploadError) {
         patch(localId, { uploadError: undefined });
       }
@@ -162,6 +168,7 @@ export const useQueueStore = create<QueueState>()((set, get) => {
         progress: 0,
         stage: undefined,
         error: undefined,
+        cutAttempts: 0,
         uploadError: undefined,
         cutout: undefined,
         thumb: undefined,

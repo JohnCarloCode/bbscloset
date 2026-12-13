@@ -326,6 +326,7 @@
       "encode_failed": "The cut-out couldn’t be saved. Please try again."
     },
     "pill": "Cutting out {current} of {total}",
+    "pillFailed": "{count, plural, one {# garment not saved} other {# garments not saved}}",
     "sheet": {
       "title": "Cut-out queue",
       "subtitle": "{ready} of {total} ready · one photo at a time",

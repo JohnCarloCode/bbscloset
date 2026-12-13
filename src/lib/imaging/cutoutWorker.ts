@@ -62,10 +62,10 @@ const pending = new Map<number, Pending>();
 // progreso de una foto nunca se mezclan con los de otra.
 let chain: Promise<unknown> = Promise.resolve();
 
-function crash(message: string) {
+function crash(message: string, phase: CutoutWorkerError["phase"] = "crash") {
   worker?.terminate();
   worker = null;
-  const err = new CutoutWorkerError("crash", message);
+  const err = new CutoutWorkerError(phase, message);
   for (const p of pending.values()) p.reject(err);
   pending.clear();
 }
@@ -119,6 +119,26 @@ function getWorker(): Worker {
  */
 const CUT_TIMEOUT_MS = 5 * 60_000;
 
+/**
+ * Antes de inferir (descarga del runtime y del modelo, arranque): si pasa
+ * este tiempo sin ningún aviso de progreso, la carga se da por colgada (red
+ * móvil que no responde, worker muerto sin onerror) y falla como "load", para
+ * que la cola no se quede en "Preparando…" para siempre (QA 13-12).
+ */
+// Amplio: crear la sesión del modelo en un móvil lento no avisa de progreso.
+const STALL_TIMEOUT_MS = 3 * 60_000;
+/** Mensaje del fallo por carga colgada (removeBackground lo trata como pasajero). */
+export const CUTOUT_STALLED = "cutout worker stalled";
+
+/**
+ * Cancela el recorte en marcha (la foto se ha quitado de la cola): se
+ * termina el worker para no esperar a que acabe. Falla como "cut"; el
+ * siguiente recorte arranca un worker nuevo.
+ */
+export function cancelCutoutWorker(): void {
+  if (pending.size > 0) crash("cutout cancelled", "cut");
+}
+
 function request(
   message: { type: "init"; force?: CutoutForce } | { type: "cut"; blob: Blob; force?: CutoutForce },
   events: CutoutWorkerEvents,
@@ -138,9 +158,18 @@ function request(
         if (timer !== undefined) clearTimeout(timer);
         timer = undefined;
       };
+      const watchStall = () => {
+        stop();
+        timer = setTimeout(() => crash(CUTOUT_STALLED, "load"), STALL_TIMEOUT_MS);
+      };
+      watchStall();
       pending.set(id, {
         events: {
           ...events,
+          onDownload: (fraction) => {
+            watchStall();
+            events.onDownload?.(fraction);
+          },
           // El reloj cuenta desde que empieza a inferir, no durante la descarga.
           onInferenceStart: (backend) => {
             stop();

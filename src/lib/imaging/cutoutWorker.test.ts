@@ -189,3 +189,68 @@ describe("último recurso: hilo principal", () => {
     expect(api.isCutoutReady()).toBe(true);
   });
 });
+
+describe("carga colgada y cancelación (QA 13-12)", () => {
+  it("sin progreso durante la carga falla como model_load_failed y el worker se sigue usando", async () => {
+    vi.useFakeTimers();
+    try {
+      const { api, errors } = await load();
+      const promise = api.removeBackground(new Blob(["x"]));
+      const caught = promise.catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(10);
+      const first = lastWorker();
+      expect(first.sent[0]).toMatchObject({ type: "init" });
+      await vi.advanceTimersByTimeAsync(3 * 60_000 + 10);
+      const err = await caught;
+      expect(errors.isImagingError(err) && err.code).toBe("model_load_failed");
+      expect(first.terminated).toBe(true);
+      expect(imgly.removeBackground).not.toHaveBeenCalled();
+      // Reintento: vuelve al worker (uno nuevo), no al hilo principal.
+      const again = api.removeBackground(new Blob(["y"]));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(FakeWorker.instances).toHaveLength(2);
+      const w = lastWorker();
+      w.reply({ type: "ready", id: 2, backend: "gpu" });
+      await vi.advanceTimersByTimeAsync(10);
+      w.reply({ type: "done", id: 3, blob: new Blob(["png"]), backend: "gpu", ms: 5 });
+      expect(await (await again).text()).toBe("png");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("el progreso de descarga reinicia el reloj de la carga colgada", async () => {
+    vi.useFakeTimers();
+    try {
+      const { api } = await load();
+      const promise = api.removeBackground(new Blob(["x"]));
+      await vi.advanceTimersByTimeAsync(10);
+      const w = lastWorker();
+      for (let i = 0; i < 4; i++) {
+        await vi.advanceTimersByTimeAsync(2 * 60_000);
+        w.reply({ type: "progress", id: 1, fraction: i / 4 });
+      }
+      expect(w.terminated).toBe(false);
+      w.reply({ type: "ready", id: 1, backend: "gpu" });
+      await vi.advanceTimersByTimeAsync(10);
+      w.reply({ type: "done", id: 2, blob: new Blob(["png"]), backend: "gpu", ms: 5 });
+      expect(await (await promise).text()).toBe("png");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancelCutout termina el recorte en marcha como cut_failed", async () => {
+    const { api, errors } = await load();
+    const promise = api.removeBackground(new Blob(["x"]));
+    const caught = promise.catch((e: unknown) => e);
+    await flush();
+    const w = lastWorker();
+    w.reply({ type: "ready", id: 1, backend: "gpu" });
+    await flush();
+    api.cancelCutout();
+    const err = await caught;
+    expect(errors.isImagingError(err) && err.code).toBe("cut_failed");
+    expect(w.terminated).toBe(true);
+  });
+});
