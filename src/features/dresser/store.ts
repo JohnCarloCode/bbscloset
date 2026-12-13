@@ -21,6 +21,7 @@
 //   recortes no: se piden aparte solo para las prendas del lienzo (Dresser).
 import { create } from "zustand";
 import { onGarmentChanged, type GarmentChange } from "@/features/catalog/garmentChanged";
+import type { GARMENT_SAVED_EVENT } from "@/features/queue/store";
 import { apiFetch, isApiClientError } from "@/lib/api/client";
 import { getMe, invalidateMe } from "@/lib/api/me";
 import type { Garment, GarmentCountsResponse, GarmentListResponse } from "@/lib/api/types";
@@ -73,6 +74,23 @@ export const DRAWER_LEVELS: readonly DrawerState[] = ["closed", "half", "expande
 export const PANEL_PAGE_SIZE = 48;
 /** Las URLs firmadas duran 1 h: pasado este tiempo la lista se vuelve a pedir. */
 export const LIST_TTL_MS = 50 * 60 * 1000;
+
+/**
+ * Última comprobación del lienzo con el servidor (syncCanvasGarments). Al
+ * volver al vestidor no se repite si es reciente y todas las prendas del
+ * lienzo se conocen: los cambios del catálogo llegan por GARMENT_CHANGED_EVENT.
+ */
+let canvasSyncedAt = 0;
+
+/** ¿Hay que volver a comprobar el lienzo al entrar? (exportada para tests). */
+export function canvasNeedsSync(
+  s: Pick<DresserState, "canvas" | "garments">,
+  syncedAt: number,
+  now: number,
+): boolean {
+  if (syncedAt === 0 || now - syncedAt > LIST_TTL_MS) return true;
+  return s.canvas.items.some((i) => s.garments[i.garmentId]?.cutoutUrl === undefined);
+}
 
 export type SlotList = {
   ids: string[];
@@ -348,7 +366,7 @@ export const useDresserStore = create<DresserState>()((set, get) => {
     enter: async () => {
       const userId = await get().loadProfile();
       if (userId) get().openDraft(userId);
-      await get().syncCanvasGarments();
+      if (canvasNeedsSync(get(), canvasSyncedAt, Date.now())) await get().syncCanvasGarments();
     },
 
     openDraft: (userId) => {
@@ -359,6 +377,7 @@ export const useDresserStore = create<DresserState>()((set, get) => {
         inflight.clear();
         randomSaved.value = null;
         randomSaved.saving = null;
+        canvasSyncedAt = 0;
         set({ ...initial, canvasSize: s.canvasSize });
       } else if (s.canvas.items.length > 0 || s.past.length > 0) {
         // Ya ha empezado a vestir antes de saber quién es: se queda lo suyo
@@ -402,7 +421,12 @@ export const useDresserStore = create<DresserState>()((set, get) => {
 
     syncCanvasGarments: async () => {
       const requested = [...new Set(get().canvas.items.map((i) => i.garmentId))];
-      if (requested.length === 0) return;
+      // Lienzo vacío: no hay nada que comprobar (las prendas que se pongan
+      // después traen su recorte al ponerlas).
+      if (requested.length === 0) {
+        canvasSyncedAt = Date.now();
+        return;
+      }
       set({ syncing: true });
       try {
         const p = new URLSearchParams({
@@ -423,6 +447,7 @@ export const useDresserStore = create<DresserState>()((set, get) => {
           };
         }
         set({ garments: known });
+        canvasSyncedAt = Date.now();
         // Borradas o archivadas: fuera en silencio.
         if (gone.size > 0) get().dropGarments(gone);
         // Tipo cambiado en el catálogo: cada item al hueco de su tipo nuevo (7.6).
@@ -765,9 +790,19 @@ export const useDresserStore = create<DresserState>()((set, get) => {
 // o sin montar: el store vive toda la sesión, así que escucha aquí.
 onGarmentChanged(({ ids, change }) => useDresserStore.getState().garmentsChanged(ids, change));
 
+// Una foto cambiada o una prenda subida con el vestidor oculto: al volver se
+// comprueba el lienzo (el nombre va escrito para no cargar el store de la cola).
+const SAVED_EVENT: typeof GARMENT_SAVED_EVENT = "bbs:garment-saved";
+if (typeof window !== "undefined") {
+  window.addEventListener(SAVED_EVENT, () => {
+    canvasSyncedAt = 0;
+  });
+}
+
 /** Solo para tests: vuelve al estado inicial. */
 export function resetDresserStoreForTests() {
   inflight.clear();
+  canvasSyncedAt = 0;
   randomSaved.value = null;
   randomSaved.saving = null;
   useDresserStore.setState(initial);
