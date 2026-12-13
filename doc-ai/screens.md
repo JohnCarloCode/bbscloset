@@ -1,6 +1,6 @@
 # bb's closet — Pantallas
 
-Qué hay en cada pantalla, sus estados y cómo se comporta. El **qué hace la app** está en [spec.md](spec.md); el **cómo se ve** (colores, tipografía, componentes) en [DESIGN.md](DESIGN.md). Este documento no repite tokens: usa los componentes de DESIGN.md por su nombre. La referencia visual navegable es el prototipo ([design/prototype/](design/prototype/), también en el artifact *BB's closet mobile prototype*).
+Qué hay en cada pantalla, sus estados y cómo se comporta. El **qué hace la app** está en [spec.md](spec.md); el **cómo se ve** (colores, tipografía, componentes) en [DESIGN.md](DESIGN.md). Este documento no repite tokens: usa los componentes de DESIGN.md por su nombre. La referencia visual navegable es el prototipo ([design/prototype/](../design/prototype/), también en el artifact *BB's closet mobile prototype*).
 
 **Estado a 14-11-2026:** todas las pantallas de la v1 descritas. Los textos del prototipo están en inglés; aquí van en castellano como referencia (la app es ES/EN).
 

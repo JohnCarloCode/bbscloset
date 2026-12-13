@@ -17,6 +17,7 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Documentación, prototipo y pruebas: no son código de la app.
     "doc-ai/**",
+    "design/**",
     "pruebas/**",
     "pruebas-fotos/**",
     // Runtime de onnxruntime-web copiado por scripts/copy-ort.mjs (código de terceros).

@@ -1,4 +1,4 @@
-// Configuración de idiomas sin prefijo en la URL (doc-ai/plan.md 1.3).
+// Configuración de idiomas sin prefijo en la URL (doc-ai/archive/plan-v1.md 1.3).
 // El idioma sale de la cookie `locale`; si no hay, del idioma principal del
 // navegador (Accept-Language) cuando es es/en; en cualquier otro caso, es.
 // Este archivo no importa nada de servidor: lo usan también el cliente y los tests.
