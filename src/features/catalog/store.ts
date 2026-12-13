@@ -18,6 +18,15 @@
 //   y quita de la lista las que ya no encajan. Cambiar de vista sale del modo.
 // - Las tres avisan con GARMENT_CHANGED_EVENT (garmentChanged.ts, 5.5) para
 //   que el vestidor y los favoritos no se queden con datos viejos.
+// - Caché en memoria (bug del 24-11): cada combinación de vista, hueco y
+//   filtros guarda su lista (con las páginas ya cargadas). Volver a una
+//   combinación, o volver al catálogo desde otra pestaña, la enseña sin pedir
+//   nada. Solo se pide la primera vez, al pasar LIST_TTL_MS (las URLs firmadas
+//   duran 1 h) o si algo la ha cambiado: editar, eliminar y subir prendas se
+//   aplican a todas las listas guardadas; archivar en lote, una subida con el
+//   catálogo oculto o tocar etiquetas en Ajustes las invalidan
+//   (invalidateCatalog). Los recuentos y las marcas/etiquetas se piden una
+//   vez y se renuevan tras cada cambio.
 import { create } from "zustand";
 import { apiFetch, isApiClientError, type ApiClientErrorCode } from "@/lib/api/client";
 import type {
@@ -33,6 +42,7 @@ import type {
 import { COLOR_FAMILY_IDS, type ColorFamilyId } from "@/lib/domain/colors";
 import { SLOT_IDS, isSlotId, type SlotId } from "@/lib/domain/slots";
 import { isGarmentTypeId, slotOfType, type GarmentTypeId } from "@/lib/domain/types";
+import type { GARMENT_SAVED_EVENT } from "@/features/queue/store";
 import { changeOf, emitGarmentChanged } from "./garmentChanged";
 import { garmentMatches, insertGarment } from "./pending";
 
@@ -103,8 +113,13 @@ export type CatalogState = {
   setQuery: (query: CatalogQuery) => void;
   /** Pide las marcas y etiquetas del usuario (si fallan, se queda como estaba). */
   loadOptions: () => Promise<void>;
-  /** Recuentos + primera página con la vista, el hueco y los filtros actuales. */
-  load: () => Promise<void>;
+  /** Como loadOptions, pero solo si no están o algo las ha invalidado. */
+  ensureOptions: () => Promise<void>;
+  /**
+   * Lista con la vista, el hueco y los filtros actuales: de la caché si la hay
+   * y vale; si no (o con `force`), recuentos (si hacen falta) + primera página.
+   */
+  load: (force?: boolean) => Promise<void>;
   /** Siguiente página (si hay y no se está pidiendo ya). */
   loadMore: () => Promise<void>;
   /** Vuelve a pedir todo sin cambiar vista ni filtros (p. ej. URLs caducadas). */
@@ -336,9 +351,72 @@ function errorCodeOf(err: unknown): ApiClientErrorCode {
   return isApiClientError(err) ? err.code : "unknown";
 }
 
+// ---------------------------------------------------------------------------
+// Caché de listas por combinación de vista, hueco y filtros.
+
+/** Lo que vale una lista o unos recuentos guardados (URLs firmadas: 1 h). */
+export const LIST_TTL_MS = 50 * 60 * 1000;
+
+type CachedList = {
+  query: CatalogQuery;
+  items: Garment[];
+  nextCursor: string | null;
+  loadedAt: number;
+};
+
+/** Clave de la caché: la forma en la URL de vista, hueco y filtros. */
+export const queryKey = (q: Pick<CatalogState, "view" | "slot" | "filters">) =>
+  catalogQueryParams({ view: q.view, slot: q.slot, filters: q.filters }).toString();
+
+const lists = new Map<string, CachedList>();
+/** ms en que llegaron los recuentos (0 = hay que pedirlos). */
+let countsAt = 0;
+/** Marcas y etiquetas por renovar (p. ej. tras tocarlas en Ajustes). */
+let optionsStale = true;
+/** ¿Se está viendo el catálogo? (lo marca useUrlSync al montarse). */
+let catalogVisible = false;
+
+export function setCatalogVisible(visible: boolean): void {
+  catalogVisible = visible;
+}
+
+/**
+ * Algo ha cambiado fuera del catálogo (etiquetas en Ajustes, una subida con
+ * el catálogo oculto…): la próxima vez se vuelve a pedir todo.
+ */
+export function invalidateCatalog(): void {
+  lists.clear();
+  countsAt = 0;
+  optionsStale = true;
+}
+
+/** Aplica `fn` a todas las listas guardadas menos la de `skip`. */
+function updateCached(skip: string, fn: (e: CachedList) => Garment[]): void {
+  for (const [key, e] of lists) {
+    if (key !== skip) e.items = fn(e);
+  }
+}
+
+// Una prenda subida con el catálogo oculto no la ve usePendingGarments (sus
+// efectos no corren): al volver se pide de nuevo.
+// (El nombre va escrito aquí para no cargar el store de la cola; el tipo
+// comprueba que es el mismo.)
+const SAVED_EVENT: typeof GARMENT_SAVED_EVENT = "bbs:garment-saved";
+
+/** Una prenda subida (GARMENT_SAVED_EVENT): con el catálogo oculto, invalida. */
+export function garmentSavedWhileAway(): void {
+  if (!catalogVisible) invalidateCatalog();
+}
+
+if (typeof window !== "undefined") window.addEventListener(SAVED_EVENT, garmentSavedWhileAway);
+
 // Número de la carga en curso: las respuestas de cargas anteriores se ignoran.
 let generation = 0;
 let controller: AbortController | null = null;
+/** Clave de la carga en curso (para no repetirla si se pide otra vez). */
+let inflightKey: string | null = null;
+/** Petición de marcas y etiquetas en curso. */
+let optionsRequest: Promise<void> | null = null;
 
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === "AbortError";
 
@@ -347,6 +425,19 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
   const changeQuery = (patch: Partial<Pick<CatalogState, "view" | "slot" | "filters">>) => {
     set({ ...patch, selectedIds: [], allIds: null });
     void get().load();
+  };
+
+  /** Guarda en la caché la lista que se está viendo (si está lista). */
+  const saveCurrent = () => {
+    const s = get();
+    if (s.status !== "ready") return;
+    const key = queryKey(s);
+    lists.set(key, {
+      query: { view: s.view, slot: s.slot, filters: s.filters },
+      items: s.items,
+      nextCursor: s.nextCursor,
+      loadedAt: lists.get(key)?.loadedAt ?? s.loadedAt ?? Date.now(),
+    });
   };
 
   return {
@@ -388,6 +479,7 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
           apiFetch<TagsResponse>("/api/tags"),
         ]);
         set({ options: { brands: b.brands, tags: t.tags } });
+        optionsStale = false;
         // Etiquetas de la URL que ya no existen: fuera (si no, nada coincidiría).
         const known = new Set(t.tags.map((x) => x.id));
         const { filters } = get();
@@ -399,30 +491,69 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
       }
     },
 
-    load: async () => {
+    ensureOptions: async () => {
+      if (get().options && !optionsStale) return;
+      optionsRequest ??= get()
+        .loadOptions()
+        .finally(() => (optionsRequest = null));
+      await optionsRequest;
+    },
+
+    load: async (force = false) => {
+      // La misma lista ya se está pidiendo (p. ej. dos efectos seguidos): se espera a esa.
+      if (!force && get().status === "loading" && inflightKey === queryKey(get())) return;
       const id = ++generation;
       controller?.abort();
+      controller = null;
+      const now = Date.now();
+      const key = queryKey(get());
+      const needCounts = force || !get().counts || now - countsAt > LIST_TTL_MS;
+      const hit = lists.get(key);
+      if (!force && hit && now - hit.loadedAt < LIST_TTL_MS) {
+        set({
+          status: "ready",
+          moreStatus: "idle",
+          errorCode: null,
+          items: hit.items,
+          nextCursor: hit.nextCursor,
+          loadedAt: hit.loadedAt,
+        });
+        if (needCounts) void get().reloadCounts();
+        return;
+      }
       const ac = new AbortController();
       controller = ac;
+      inflightKey = key;
       set({
         status: "loading",
         moreStatus: "idle",
         errorCode: null,
         items: [],
         nextCursor: null,
-        loadedAt: Date.now(),
+        loadedAt: now,
       });
       try {
         const [counts, page] = await Promise.all([
-          apiFetch<GarmentCountsResponse>("/api/garments/counts", { signal: ac.signal }),
+          needCounts
+            ? apiFetch<GarmentCountsResponse>("/api/garments/counts", { signal: ac.signal })
+            : Promise.resolve(get().counts),
           apiFetch<GarmentListResponse>(`/api/garments?${listParams(get())}`, {
             signal: ac.signal,
           }),
         ]);
         if (id !== generation) return;
+        inflightKey = null;
+        if (needCounts) countsAt = Date.now();
+        lists.set(key, {
+          query: { view: get().view, slot: get().slot, filters: get().filters },
+          items: page.items,
+          nextCursor: page.nextCursor,
+          loadedAt: now,
+        });
         set({ counts, items: page.items, nextCursor: page.nextCursor, status: "ready" });
       } catch (err) {
         if (id !== generation || isAbort(err)) return;
+        inflightKey = null;
         // Sesión caducada: apiFetch ya navega al login; no se enseña nada.
         if (isApiClientError(err) && err.code === "unauthorized") return;
         set({ status: "error", errorCode: errorCodeOf(err) });
@@ -447,6 +578,7 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
           nextCursor: page.nextCursor,
           moreStatus: "idle",
         });
+        saveCurrent();
       } catch (err) {
         if (id !== generation || isAbort(err)) return;
         if (isApiClientError(err) && err.code === "unauthorized") return;
@@ -454,13 +586,19 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
       }
     },
 
-    refresh: () => get().load(),
+    refresh: () => get().load(true),
 
     insertSaved: (garment) => {
+      updateCached(queryKey(get()), (e) =>
+        garmentMatches(garment, e.query)
+          ? insertGarment(e.items, garment, e.nextCursor === null)
+          : e.items,
+      );
       const { status, items, nextCursor } = get();
       if (status !== "ready" || !garmentMatches(garment, get())) return;
       const next = insertGarment(items, garment, nextCursor === null);
       if (next !== items) set({ items: next });
+      saveCurrent();
     },
 
     reloadCounts: async () => {
@@ -468,7 +606,10 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
       try {
         const counts = await apiFetch<GarmentCountsResponse>("/api/garments/counts");
         // Una carga nueva trae sus propios recuentos.
-        if (id === generation && get().status === "ready") set({ counts });
+        if (id === generation && get().status === "ready") {
+          countsAt = Date.now();
+          set({ counts });
+        }
       } catch {
         // Se quedan los de antes; la próxima carga los corrige.
       }
@@ -478,12 +619,16 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
       const { status, items, nextCursor, selectedIds } = get();
       const prev = items.find((g) => g.id === garment.id);
       emitGarmentChanged([garment.id], changeOf(garment, prev?.archived));
+      updateCached(queryKey(get()), (e) =>
+        applyGarmentChange(e.items, garment, e.query, e.nextCursor === null),
+      );
       if (status === "ready") {
         const next = applyGarmentChange(items, garment, get(), nextCursor === null);
         if (next !== items) {
           const ids = new Set(next.map((g) => g.id));
           set({ items: next, selectedIds: selectedIds.filter((id) => ids.has(id)) });
         }
+        saveCurrent();
       }
       void get().reloadCounts();
       if (get().options) void get().loadOptions();
@@ -492,8 +637,10 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
     removeGarment: (id) => {
       const { items, selectedIds } = get();
       emitGarmentChanged([id], "deleted");
+      updateCached(queryKey(get()), (e) => withoutGarment(e.items, id));
       const next = withoutGarment(items, id);
       if (next !== items) set({ items: next, selectedIds: selectedIds.filter((x) => x !== id) });
+      saveCurrent();
       void get().reloadCounts();
       if (get().options) void get().loadOptions();
     },
@@ -534,10 +681,14 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
       const { view, items, selectedIds, allIds, status } = get();
       const fits = archived === (view === "archived");
       const changed = new Set(ids);
+      // Las prendas cambian de vista: las demás listas guardadas ya no valen.
+      const current = lists.get(queryKey(get()));
+      lists.clear();
+      if (current) lists.set(queryKey(get()), current);
       if (fits) {
         // Vuelven a encajar con la vista (deshacer): se recarga la lista para
         // que entren en su sitio.
-        if (status === "ready" || status === "error") void get().load();
+        if (status === "ready" || status === "error") void get().load(true);
         else void get().reloadCounts();
       } else {
         set({
@@ -545,6 +696,7 @@ export const useCatalogStore = create<CatalogState>()((set, get) => {
           selectedIds: selectedIds.filter((x) => !changed.has(x)),
           allIds: allIds && allIds.filter((x) => !changed.has(x)),
         });
+        saveCurrent();
         void get().reloadCounts();
       }
       if (get().options) void get().loadOptions();

@@ -39,9 +39,9 @@ El resto de pendientes (pruebas en móvil, fotos de prueba, licencia AGPL, fase 
 
 ## Bugs a corregir (detectados por John en producción, 24-11-2026)
 
-1. **Catálogo: llamadas repetidas a la API.** Al cambiar de categoría (hueco) o de "En uso" a "Archivadas" se vuelve a pedir todo, aunque no haya cambios. Debe cachearse en el front por combinación de filtros (hueco, tipo, marca, color, etiquetas, archivadas) y solo invalidarse al crear, editar, archivar o eliminar (hay un evento global `bbs:garment-changed`). Valorar `stale-while-revalidate` (p. ej. TanStack Query o SWR) o una caché por clave en el store de `features/catalog`.
+1. ~~**Catálogo: llamadas repetidas a la API.**~~ **Resuelto (13-12-2026):** caché en memoria en `features/catalog/store.ts` por combinación de vista, hueco y filtros. Volver a una combinación o al catálogo desde otra pestaña no pide nada; los recuentos y las marcas/etiquetas se piden una vez. Editar, eliminar y subir se aplican a todas las listas guardadas; archivar en lote, subir con el catálogo oculto o tocar etiquetas en Ajustes las invalidan. Caduca a los 50 min (URLs firmadas).
 2. **Descargar PNG en el móvil no lo guarda como foto.** Afecta a la exportación del collage (fase 6) y probablemente al PNG de "Recortar fotos". Sin verificar en el informe de la noche (Android e iPhone). A investigar: en móvil, usar `navigator.share({ files })` (hoja "Guardar imagen") en vez de un enlace `download`, que deja el archivo en Archivos/Descargas y no en Fotos.
-3. **Subir varias fotos para recortar bloquea la app.** El recorte corre en el hilo principal (~9 s por foto en escritorio, más en móvil) y congela la interfaz mientras dura. Es el problema abierto nº 1 del informe de la noche. Objetivo: que el recorte no bloquee y se pueda seguir usando la app. Vías ya anotadas: Web Worker (en producción tardó ~60 s por foto, sin causa conocida), `next build --webpack`, worker propio como archivo estático, COOP/COEP o recorte en servidor (plan B).
+3. ~~**Subir varias fotos para recortar bloquea la app.**~~ **Resuelto (06-12-2026):** recorte en un Web Worker con WebGPU (~0,6 s por foto en un Mac M1). Probado por John en el móvil el 13-12-2026: va bien.
 
 ## Pendiente menor
 

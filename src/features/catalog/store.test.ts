@@ -5,6 +5,7 @@ import { emitGarmentChanged } from "./garmentChanged";
 import {
   EMPTY_FILTERS,
   PAGE_SIZE,
+  LIST_TTL_MS,
   ARCHIVE_BATCH,
   activeFilterCount,
   applyGarmentChange,
@@ -12,7 +13,10 @@ import {
   chunk,
   colorOptions,
   countParams,
+  garmentSavedWhileAway,
   hasCatalogParams,
+  invalidateCatalog,
+  setCatalogVisible,
   idsParams,
   isAllSelected,
   listParams,
@@ -289,6 +293,7 @@ describe("useCatalogStore", () => {
 
   beforeEach(() => {
     useCatalogStore.setState(initial, true);
+    invalidateCatalog();
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockImplementation(async (url: string) => {
       const u = new URL(url, "http://x");
@@ -514,5 +519,122 @@ describe("useCatalogStore", () => {
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     await useCatalogStore.getState().load();
     expect(useCatalogStore.getState()).toMatchObject({ status: "error", errorCode: "network" });
+  });
+});
+
+describe("caché del catálogo (bug 24-11: peticiones repetidas)", () => {
+  const initial = useCatalogStore.getState();
+  const fetchMock = vi.fn();
+  const listCalls = () =>
+    fetchMock.mock.calls
+      .map((c) => new URL(c[0] as string, "http://x"))
+      .filter((u) => u.pathname === "/api/garments");
+  const countCalls = () =>
+    fetchMock.mock.calls.filter((c) => (c[0] as string).includes("/api/garments/counts")).length;
+  const ready = () => vi.waitFor(() => expect(useCatalogStore.getState().status).toBe("ready"));
+
+  beforeEach(() => {
+    useCatalogStore.setState(initial, true);
+    invalidateCatalog();
+    setCatalogVisible(true);
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockImplementation(async (url: string) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/garments/counts") return Response.json(counts({ base_layer: 30 }));
+      return Response.json({ items: [garment("a"), garment("b")], nextCursor: null });
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    fetchMock.mockReset();
+    setCatalogVisible(false);
+  });
+
+  it("volver a un hueco ya visto no pide nada y los recuentos se piden una vez", async () => {
+    await useCatalogStore.getState().load();
+    useCatalogStore.getState().setSlot("bottom");
+    await ready();
+    useCatalogStore.getState().setSlot("all");
+    await ready();
+    useCatalogStore.getState().setSlot("bottom");
+    await ready();
+    expect(listCalls()).toHaveLength(2);
+    expect(countCalls()).toBe(1);
+    expect(useCatalogStore.getState().items.map((g) => g.id)).toEqual(["a", "b"]);
+  });
+
+  it("volver a entrar (load) usa la caché; refresh vuelve a pedir", async () => {
+    await useCatalogStore.getState().load();
+    await useCatalogStore.getState().load();
+    expect(listCalls()).toHaveLength(1);
+    await useCatalogStore.getState().refresh();
+    expect(listCalls()).toHaveLength(2);
+    expect(countCalls()).toBe(2);
+  });
+
+  it("pasado el TTL se vuelve a pedir", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await useCatalogStore.getState().load();
+      vi.setSystemTime(Date.now() + LIST_TTL_MS + 1);
+      await useCatalogStore.getState().load();
+      expect(listCalls()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("editar o eliminar una prenda actualiza también las listas guardadas", async () => {
+    await useCatalogStore.getState().load(); // "Todo"
+    useCatalogStore.getState().setSlot("base_layer");
+    await ready();
+    useCatalogStore.getState().updateGarment({ ...garment("a"), name: "Nueva" });
+    useCatalogStore.getState().removeGarment("b");
+    useCatalogStore.getState().setSlot("all");
+    await ready();
+    expect(listCalls()).toHaveLength(2);
+    const items = useCatalogStore.getState().items;
+    expect(items.map((g) => g.id)).toEqual(["a"]);
+    expect(items[0].name).toBe("Nueva");
+  });
+
+  it("archivar en lote invalida las otras listas", async () => {
+    await useCatalogStore.getState().load();
+    useCatalogStore.getState().setSlot("base_layer");
+    await ready();
+    fetchMock.mockImplementationOnce(async () => Response.json({ updated: 1 }));
+    await useCatalogStore.getState().setArchived(["a"], true);
+    useCatalogStore.getState().setSlot("all");
+    await ready();
+    expect(listCalls()).toHaveLength(3);
+  });
+
+  it("una subida con el catálogo oculto o invalidateCatalog obligan a pedir de nuevo", async () => {
+    await useCatalogStore.getState().load();
+    setCatalogVisible(false);
+    garmentSavedWhileAway();
+    await useCatalogStore.getState().load();
+    expect(listCalls()).toHaveLength(2);
+    // Con el catálogo visible la subida la mete usePendingGarments: no invalida.
+    setCatalogVisible(true);
+    garmentSavedWhileAway();
+    await useCatalogStore.getState().load();
+    expect(listCalls()).toHaveLength(2);
+    invalidateCatalog();
+    await useCatalogStore.getState().load();
+    expect(listCalls()).toHaveLength(3);
+  });
+
+  it("ensureOptions pide marcas y etiquetas solo la primera vez o tras invalidar", async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      Response.json(url.includes("brands") ? { brands: [] } : { tags: [] }),
+    );
+    await useCatalogStore.getState().ensureOptions();
+    await useCatalogStore.getState().ensureOptions();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    invalidateCatalog();
+    await useCatalogStore.getState().ensureOptions();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });

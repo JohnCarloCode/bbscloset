@@ -4,7 +4,9 @@
 // que sobrevivan a una recarga y a volver atrás desde otra pantalla.
 // - Al entrar (también al volver a mostrarse con Activity): si la URL trae
 //   parámetros, mandan ellos; si no, se escribe en la URL lo que hubiera en el
-//   store (p. ej. al volver por la barra de pestañas). Después, carga.
+//   store (p. ej. al volver por la barra de pestañas). Después, carga: si la
+//   lista ya está en la caché del store, no se pide nada.
+// - Marca el catálogo como visible mientras está montado (setCatalogVisible).
 // - Store → URL con history.replaceState (sin recargar ni añadir entradas al
 //   historial; Next lo integra con useSearchParams).
 // - URL → store si cambia por fuera (un enlace a /catalog?…). Los ecos de
@@ -18,6 +20,7 @@ import {
   hasCatalogParams,
   parseCatalogQuery,
   sameQuery,
+  setCatalogVisible,
   useCatalogStore,
   type CatalogQuery,
 } from "./store";
@@ -44,6 +47,7 @@ export function useCatalogUrlSync() {
       window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
     };
 
+    setCatalogVisible(true);
     const store = useCatalogStore.getState();
     const params = new URLSearchParams(window.location.search);
     if (hasCatalogParams(params) && !sameQuery(parseCatalogQuery(params), queryOf(store))) {
@@ -52,7 +56,7 @@ export function useCatalogUrlSync() {
       write(queryOf(store));
       void store.load();
     }
-    void store.loadOptions();
+    void store.ensureOptions();
 
     const unsubscribe = useCatalogStore.subscribe((s, prev) => {
       if (s.view !== prev.view || s.slot !== prev.slot || s.filters !== prev.filters) {
@@ -60,6 +64,7 @@ export function useCatalogUrlSync() {
       }
     });
     return () => {
+      setCatalogVisible(false);
       unsubscribe();
       written.clear();
     };

@@ -55,8 +55,8 @@ export function Catalog() {
   // Petición en curso del modo selección: "Seleccionar todo" o archivar.
   const [busy, setBusy] = useState<"selectAll" | "archive" | null>(null);
 
-  // Al entrar se piden datos frescos (y URLs firmadas nuevas) con la vista,
-  // el hueco y los filtros de la URL (o los que hubiera).
+  // Al entrar se enseña la lista de la vista, el hueco y los filtros de la URL
+  // (o los que hubiera): de la caché del store si la hay, si no se pide.
   useCatalogUrlSync();
 
   // Al salir a otra pantalla (Activity la oculta) la hoja se cierra.

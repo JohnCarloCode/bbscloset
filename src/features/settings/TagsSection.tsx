@@ -20,6 +20,7 @@ import {
   type TagWithCount,
   type TagsResponse,
 } from "@/lib/api/types";
+import { invalidateCatalog } from "@/features/catalog/store";
 import { checkTagRename } from "./logic";
 import { SettingsGroup, settingsRow } from "./SettingsGroup";
 
@@ -70,6 +71,8 @@ export function TagsSection() {
     setDeleting(true);
     try {
       await apiFetch<TagDeleteResponse>(`/api/tags/${toDelete.id}`, { method: "DELETE" });
+      // Las prendas y los filtros del catálogo guardados ya no valen.
+      invalidateCatalog();
       setTags((prev) => prev.filter((x) => x.id !== toDelete.id));
       if (editingId === toDelete.id) setEditingId(null);
       setToDelete(null);
@@ -223,6 +226,7 @@ function RenameRow({
         method: "PATCH",
         json: { name: check.name },
       });
+      invalidateCatalog();
       onSaved(saved);
     } catch (err) {
       if (isApiClientError(err) && err.code === "unauthorized") return;
